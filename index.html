@@ -1,0 +1,634 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Palm Sorter</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background-color: #f0f4f8;
+            color: #333;
+            overflow: hidden; /* Prevent scrollbars */
+        }
+        #app-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+            padding: 20px;
+            background-color: #ffffff;
+            border-radius: 16px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+            max-width: 90vw; /* Increased max-width for wider camera area */
+            width: 100%;
+            box-sizing: border-box;
+        }
+        #video-container {
+            position: relative;
+            width: 100%;
+            max-width: 90vw; /* Further increased max-width for wider camera area */
+            aspect-ratio: 16 / 9; /* Standard video aspect ratio */
+            background-color: #000;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.2);
+        }
+        video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1); /* Mirror the video */
+        }
+        #overlay-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+        #game-area {
+            position: absolute; /* Positioned inside video-container */
+            bottom: 20px; /* Distance from the bottom of the video */
+            left: 0;
+            width: 100%;
+            display: flex;
+            justify-content: space-between; /* Space out the compartments */
+            align-items: flex-end; /* Align to the bottom of game-area */
+            padding: 0 20px; /* Padding from video edges */
+            z-index: 20; /* Ensure it's above other elements in video-container */
+        }
+        .drop-target {
+            width: 200px; /* Fixed width for consistency */
+            height: 160px; /* Reduced height to fit better */
+            border: 3px solid; /* Solid border as per image */
+            border-radius: 20px; /* More rounded corners */
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            padding: 10px; /* Adjusted padding */
+            background-color: rgba(255, 255, 255, 0.85); /* Slightly transparent white background */
+            transition: background-color 0.3s ease, border-color 0.3s ease;
+            text-align: center;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.2); /* Added shadow for depth */
+            backdrop-filter: blur(2px); /* Optional: blur background behind it */
+            -webkit-backdrop-filter: blur(2px); /* For Safari */
+        }
+        /* Specific styles for each category to match image */
+        #compartment-A {
+            border-color: #60a5fa; /* Blue border for Category A */
+            color: #2563eb; /* Darker blue text */
+        }
+        #compartment-B {
+            border-color: #22c55e; /* Green border for Category B */
+            color: #16a34a; /* Darker green text */
+        }
+
+        .drop-target.hover {
+            background-color: #e2e8f0;
+            border-color: #60a5fa;
+        }
+        .drop-target.correct {
+            background-color: #dcfce7; /* Green for correct */
+            border-color: #22c55e;
+        }
+        .drop-target.incorrect {
+            background-color: #fee2e2; /* Red for incorrect */
+            border-color: #ef4444;
+        }
+        .draggable-item {
+            position: absolute; /* Will be positioned by JS on canvas */
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 2.5rem;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+            transition: transform 0.1s ease-out;
+            z-index: 10; /* Above canvas */
+            user-select: none; /* Prevent text selection */
+        }
+        .item-category-A { background-color: #fcd34d; } /* Yellow for fruits */
+        .item-category-B { background-color: #60a5fa; } /* Blue for vehicles */
+
+        #success-message {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: #22c55e;
+            color: white;
+            padding: 30px 40px;
+            border-radius: 16px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+            font-size: 2rem;
+            font-weight: bold;
+            text-align: center;
+            z-index: 100;
+            display: none; /* Hidden by default */
+        }
+
+        /* Responsive adjustments */
+        @media (max-width: 768px) {
+            #app-container {
+                padding: 15px;
+                gap: 15px;
+            }
+            #video-container {
+                max-width: 95vw; /* Even wider on small screens */
+            }
+            #game-area {
+                flex-direction: column;
+                align-items: center;
+                gap: 10px; /* Space between items when stacked */
+                padding: 0 10px;
+                bottom: 10px; /* Closer to bottom */
+            }
+            .drop-target {
+                width: 90%; /* Wider on small screens */
+                max-width: 300px; /* Limit max width */
+                height: 120px; /* Smaller height */
+                padding: 8px;
+                border-radius: 15px;
+            }
+            .draggable-item {
+                width: 45px;
+                height: 45px;
+                font-size: 2rem;
+            }
+            #success-message {
+                font-size: 1.5rem;
+                padding: 20px 30px;
+            }
+        }
+    </style>
+
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/hands.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+
+</head>
+<body>
+    <div id="app-container" class="flex flex-col items-center p-8 rounded-2xl shadow-xl bg-white">
+        <h1 class="text-4xl font-extrabold text-indigo-700 mb-6">Palm Sorter Challenge</h1>
+
+        <p class="text-lg text-gray-700 mb-4 text-center">
+            Hover your index finger over an item to grab it, then move it to a compartment and move your finger away to drop it!
+        </p>
+
+        <button id="start-camera-btn" class="px-8 py-4 bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-bold text-xl rounded-full shadow-lg hover:from-purple-700 hover:to-indigo-700 transition transform hover:scale-105 mb-6">
+            Start Camera
+        </button>
+
+        <div id="video-container" class="relative w-full max-w-2xl rounded-xl overflow-hidden shadow-lg border-4 border-indigo-200">
+            <video id="video" autoplay playsinline class="w-full h-full object-cover transform scaleX(-1)"></video>
+            <canvas id="overlay-canvas" class="absolute top-0 left-0 w-full h-full"></canvas>
+            <div id="palm-area-indicator" class="absolute border-4 border-dashed border-red-500 rounded-full opacity-75" style="display: none;"></div>
+            <div id="draggable-items-container" class="absolute top-0 left-0 w-full h-full">
+                </div>
+
+            <div id="game-area">
+                <div id="compartment-A" class="drop-target bg-blue-50 text-blue-700 rounded-xl shadow-md" data-category="A">
+                    <span class="text-5xl mb-2">🍎</span>
+                    <p class="text-xl font-semibold">Category A</p>
+                    <p class="text-sm text-gray-500">(Fruits)</p>
+                </div>
+                <div id="compartment-B" class="drop-target bg-green-50 text-green-700 rounded-xl shadow-md" data-category="B">
+                    <span class="text-5xl mb-2">🚗</span>
+                    <p class="text-xl font-semibold">Category B</p>
+                    <p class="text-sm text-gray-500">(Vehicles)</p>
+                </div>
+            </div>
+        </div>
+
+        </div>
+
+    <div id="success-message" class="hidden fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-green-500 text-white p-8 rounded-2xl shadow-2xl text-3xl font-bold text-center z-50">
+        🎉 Success! All items sorted! 🎉
+    </div>
+
+    <script type="module">
+        const video = document.getElementById('video');
+        const overlayCanvas = document.getElementById('overlay-canvas');
+        const context = overlayCanvas.getContext('2d');
+        const startCameraButton = document.getElementById('start-camera-btn');
+        const palmAreaIndicator = document.getElementById('palm-area-indicator');
+        const draggableItemsContainer = document.getElementById('draggable-items-container');
+        const compartmentA = document.getElementById('compartment-A');
+        const compartmentB = document.getElementById('compartment-B');
+        const successMessage = document.getElementById('success-message');
+
+        // MediaPipe Hands variables
+        let hands;
+
+        // Global variables for hand interaction
+        let currentGrabbedItem = null; // Stores the HTML element of the item currently being grabbed
+        let isGrabbing = false;       // True if a "grab" gesture is detected
+
+        // Global variables for hover-based interaction
+        let hoverTimer = null;
+        const HOVER_DURATION_TO_GRAB = 500; // milliseconds (0.5 seconds)
+        let lastHoveredItemId = null; // To track if we're still hovering the same item
+
+        async function setupMediaPipe() {
+            hands = new Hands({
+                locateFile: (file) => {
+                    return `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/${file}`;
+                }
+            });
+
+            hands.setOptions({
+                maxNumHands: 1,
+                modelComplexity: 1,
+                minDetectionConfidence: 0.7,
+                minTrackingConfidence: 0.7
+            });
+
+            hands.onResults(onResults);
+
+            await hands.initialize();
+            console.log("MediaPipe Hands initialized.");
+        }
+
+        function onResults(results) {
+            context.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+            context.drawImage(video, 0, 0, overlayCanvas.width, overlayCanvas.height);
+
+            // Redraw the palm area indicator on the canvas
+            context.strokeStyle = 'rgba(255, 0, 0, 0.7)';
+            context.lineWidth = 4;
+            context.beginPath();
+            // Convert palmArea dimensions (which are based on video.offsetWidth/Height)
+            // to canvas dimensions (which are video.videoWidth/Height) for drawing accuracy.
+            const scaleX = overlayCanvas.width / video.offsetWidth;
+            const scaleY = overlayCanvas.height / video.offsetHeight;
+
+            const canvasPalmX = palmArea.x * scaleX;
+            const canvasPalmY = palmArea.y * scaleY;
+            const canvasPalmWidth = palmArea.width * scaleX;
+            const canvasPalmHeight = palmArea.height * scaleY;
+
+            context.rect(canvasPalmX, canvasPalmY, canvasPalmWidth, canvasPalmHeight);
+            context.stroke();
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+
+                // Draw the hand landmarks and connections for debugging
+                drawConnectors(context, landmarks, Hands.HAND_CONNECTIONS, { color: '#00FF00', lineWidth: 5 });
+                drawLandmarks(context, landmarks, { color: '#FF0000', lineWidth: 2 });
+
+                const indexFingerTip = landmarks[8]; // Index finger tip (normalized coordinates)
+
+                // Get bounding rectangles for coordinate conversion
+                const containerRect = draggableItemsContainer.getBoundingClientRect();
+                const videoRect = video.getBoundingClientRect();
+
+                // Calculate index finger tip position relative to the draggableItemsContainer
+                // MediaPipe gives normalized coordinates relative to the video feed.
+                // We need to convert these to pixels relative to the draggableItemsContainer.
+                const indexXInContainer = (indexFingerTip.x * videoRect.width) - (containerRect.left - videoRect.left);
+                const indexYInContainer = (indexFingerTip.y * videoRect.height) - (containerRect.top - videoRect.top);
+
+                // For debugging: Draw a small circle at the index finger tip on the overlay canvas
+                // We draw it using the full canvas coordinates, not container-relative.
+                context.beginPath();
+                context.arc(indexFingerTip.x * overlayCanvas.width, indexFingerTip.y * overlayCanvas.height, 10, 0, 2 * Math.PI);
+                context.fillStyle = 'blue';
+                context.fill();
+
+                // --- Item Interaction Logic ---
+
+                if (!isGrabbing) {
+                    const hoveredItem = Array.from(draggableItemsContainer.children).find(itemElement => {
+                        if (itemElement.dataset.dropped === 'true') return false;
+
+                        const itemLeft = parseFloat(itemElement.style.left);
+                        const itemTop = parseFloat(itemElement.style.top);
+                        const itemWidth = itemElement.offsetWidth;
+                        const itemHeight = itemElement.offsetHeight;
+
+                        return indexXInContainer >= itemLeft &&
+                               indexXInContainer <= itemLeft + itemWidth &&
+                               indexYInContainer >= itemTop &&
+                               indexYInContainer <= itemTop + itemHeight;
+                    });
+
+                    if (hoveredItem) {
+                        if (hoveredItem.id !== lastHoveredItemId) {
+                            if (hoverTimer) {
+                                clearTimeout(hoverTimer);
+                                hoverTimer = null;
+                            }
+                            lastHoveredItemId = hoveredItem.id;
+                            hoverTimer = setTimeout(() => {
+                                isGrabbing = true;
+                                currentGrabbedItem = hoveredItem;
+                                currentGrabbedItem.classList.add('opacity-50');
+                                currentGrabbedItem.style.zIndex = 100;
+                                console.log(`Grabbing item: ${currentGrabbedItem.id} via hover.`);
+                                hoverTimer = null; // Clear timer as grab is active
+                            }, HOVER_DURATION_TO_GRAB);
+                        }
+                    } else {
+                        if (hoverTimer) {
+                            clearTimeout(hoverTimer);
+                            hoverTimer = null;
+                        }
+                        lastHoveredItemId = null;
+                    }
+
+                } else { // If an item is currently grabbed:
+                    if (currentGrabbedItem) {
+                        currentGrabbedItem.style.left = `${indexXInContainer - currentGrabbedItem.offsetWidth / 2}px`;
+                        currentGrabbedItem.style.top = `${indexYInContainer - currentGrabbedItem.offsetHeight / 2}px`;
+
+                        // Simple release condition: if the finger moves significantly away from the item
+                        const GRAB_RELEASE_TOLERANCE = 50; // Pixels
+                        const itemCurrentLeft = parseFloat(currentGrabbedItem.style.left);
+                        const itemCurrentTop = parseFloat(currentGrabbedItem.style.top);
+                        const itemWidth = currentGrabbedItem.offsetWidth;
+                        const itemHeight = currentGrabbedItem.offsetHeight;
+
+                        const isFingerNearItem = indexXInContainer >= (itemCurrentLeft - GRAB_RELEASE_TOLERANCE) &&
+                                                indexXInContainer <= (itemCurrentLeft + itemWidth + GRAB_RELEASE_TOLERANCE) &&
+                                                indexYInContainer >= (itemCurrentTop - GRAB_RELEASE_TOLERANCE) &&
+                                                indexYInContainer <= (itemCurrentTop + itemHeight + GRAB_RELEASE_TOLERANCE);
+
+                        if (!isFingerNearItem) {
+                            isGrabbing = false;
+                            currentGrabbedItem.classList.remove('opacity-50');
+                            currentGrabbedItem.style.zIndex = 10;
+                            console.log(`Releasing item: ${currentGrabbedItem.id} (finger moved away).`);
+                            checkDrop(currentGrabbedItem);
+                            currentGrabbedItem = null;
+                        }
+                    }
+                }
+            } else {
+                // If no hands are detected, ensure we are not in a grabbing state
+                if (isGrabbing) {
+                    console.log("No hand detected, releasing grabbed item.");
+                    if (currentGrabbedItem) {
+                        checkDrop(currentGrabbedItem);
+                        currentGrabbedItem.classList.remove('opacity-50');
+                        currentGrabbedItem.style.zIndex = 10;
+                    }
+                    isGrabbing = false;
+                    currentGrabbedItem = null;
+                }
+                // Also clear any hover timer if hand disappears
+                if (hoverTimer) {
+                    clearTimeout(hoverTimer);
+                    hoverTimer = null;
+                }
+                lastHoveredItemId = null;
+            }
+        }
+
+        let stream = null;
+        let animationFrameId;
+        let palmArea = { x: 0, y: 0, width: 0, height: 0 }; // Dynamic palm area based on video size
+
+        const items = [
+            { id: 'item1', emoji: '🍎', category: 'A', dropped: false },
+            { id: 'item2', emoji: '🍌', category: 'A', dropped: false },
+            { id: 'item3', emoji: '🍇', category: 'A', dropped: false },
+            { id: 'item4', emoji: '🚗', category: 'B', dropped: false },
+            { id: 'item5', emoji: '🚌', category: 'B', dropped: false },
+            { id: 'item6', emoji: '🚲', category: 'B', dropped: false },
+        ];
+
+        let droppedItemsCount = 0;
+
+        async function startCamera() {
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                video.srcObject = stream;
+                video.onloadedmetadata = async () => {
+                    video.play();
+                    overlayCanvas.width = video.videoWidth;
+                    overlayCanvas.height = video.videoHeight;
+                    updatePalmArea();
+                    await setupMediaPipe();
+                    drawLoop();
+                    placeDraggableItems();
+                    startCameraButton.style.display = 'none';
+                };
+            } catch (err) {
+                console.error("Error accessing camera: ", err);
+                alertUser("Error: Could not access camera. Please ensure camera permissions are granted.");
+            }
+        }
+
+        function updatePalmArea() {
+            palmArea.width = video.offsetWidth * 0.8;
+            palmArea.height = video.offsetHeight * 0.8;
+            palmArea.x = (video.offsetWidth - palmArea.width) / 2;
+            palmArea.y = (video.offsetHeight - palmArea.height) / 2;
+
+            palmAreaIndicator.style.width = `${palmArea.width}px`;
+            palmAreaIndicator.style.height = `${palmArea.height}px`;
+            palmAreaIndicator.style.left = `${palmArea.x}px`;
+            palmAreaIndicator.style.top = `${palmArea.y}px`;
+            palmAreaIndicator.style.display = 'block';
+        }
+
+        function drawLoop() {
+            if (video.readyState === video.HAVE_ENOUGH_DATA) {
+                context.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+                context.drawImage(video, 0, 0, overlayCanvas.width, overlayCanvas.height);
+
+                context.strokeStyle = 'rgba(255, 0, 0, 0.7)';
+                context.lineWidth = 4;
+                context.beginPath();
+                const scaleX = overlayCanvas.width / video.offsetWidth;
+                const scaleY = overlayCanvas.height / video.offsetHeight;
+
+                const canvasPalmX = palmArea.x * scaleX;
+                const canvasPalmY = palmArea.y * scaleY;
+                const canvasPalmWidth = palmArea.width * scaleX;
+                const canvasPalmHeight = palmArea.height * scaleY;
+
+                context.rect(canvasPalmX, canvasPalmY, canvasPalmWidth, canvasPalmHeight);
+                context.stroke();
+
+                hands.send({ image: video });
+            }
+            animationFrameId = requestAnimationFrame(drawLoop);
+        }
+
+        function placeDraggableItems() {
+            items.forEach(itemData => {
+                const itemElement = document.createElement('div');
+                itemElement.id = itemData.id;
+                itemElement.classList.add('draggable-item');
+                itemElement.classList.add(`item-category-${itemData.category}`);
+                itemElement.textContent = itemData.emoji;
+                itemElement.dataset.category = itemData.category;
+                itemElement.dataset.dropped = 'false';
+
+                const itemSize = 60;
+                const x = palmArea.x + Math.random() * (palmArea.width - itemSize);
+                const y = palmArea.y + Math.random() * (palmArea.height - itemSize);
+
+                itemElement.style.left = `${x}px`;
+                itemElement.style.top = `${y}px`;
+
+                draggableItemsContainer.appendChild(itemElement);
+            });
+        }
+
+        function checkDrop(itemElement) {
+            if (!itemElement) {
+                console.error("checkDrop called with null itemElement.");
+                return;
+            }
+
+            const itemCategory = itemElement.dataset.category;
+            const itemRect = itemElement.getBoundingClientRect();
+
+            const compARect = compartmentA.getBoundingClientRect();
+            const compBRect = compartmentB.getBoundingClientRect();
+
+            let droppedSuccessfully = false;
+
+            const isOverlapping = (rect1, rect2) => {
+                return !(rect1.right < rect2.left ||
+                         rect1.left > rect2.right ||
+                         rect1.bottom < rect2.top ||
+                         rect1.top > rect2.bottom);
+            };
+
+            if (isOverlapping(itemRect, compARect)) {
+                if (itemCategory === compartmentA.dataset.category) {
+                    handleSuccessfulDrop(itemElement, compartmentA);
+                    droppedSuccessfully = true;
+                } else {
+                    handleIncorrectDrop(itemElement, compartmentA);
+                }
+            }
+            else if (isOverlapping(itemRect, compBRect)) {
+                if (itemCategory === compartmentB.dataset.category) {
+                    handleSuccessfulDrop(itemElement, compartmentB);
+                    droppedSuccessfully = true;
+                } else {
+                    handleIncorrectDrop(itemElement, compartmentB);
+                }
+            }
+
+            if (!droppedSuccessfully) {
+                console.log(`Item ${itemElement.id} not dropped successfully. Returning to palm area.`);
+                const itemSize = 60;
+                const x = palmArea.x + Math.random() * (palmArea.width - itemSize);
+                const y = palmArea.y + Math.random() * (palmArea.height - itemSize);
+
+                itemElement.style.left = `${x}px`;
+                itemElement.style.top = `${y}px`;
+
+                alertUser("Not the right spot! Try again.");
+            }
+        }
+
+        function handleSuccessfulDrop(itemElement, targetElement) {
+            console.log(`Item ${itemElement.id} successfully dropped into ${targetElement.id}`);
+            targetElement.classList.add('correct');
+            setTimeout(() => targetElement.classList.remove('correct'), 500);
+
+            itemElement.style.position = 'static';
+            itemElement.style.transform = 'none';
+            itemElement.classList.remove('draggable-item', `item-category-${itemElement.dataset.category}`);
+            itemElement.classList.add('transition', 'duration-300', 'ease-in-out', 'transform', 'scale-90', 'opacity-75', 'm-1', 'inline-block', 'text-4xl');
+            itemElement.dataset.dropped = 'true';
+
+            targetElement.appendChild(itemElement);
+
+            const itemIndex = items.findIndex(item => item.id === itemElement.id);
+            if (itemIndex !== -1) {
+                items[itemIndex].dropped = true;
+                droppedItemsCount++;
+                console.log(`Dropped items count: ${droppedItemsCount}/${items.length}`);
+            }
+
+            checkCompletion();
+        }
+
+        function handleIncorrectDrop(itemElement, targetElement) {
+            console.log(`Item ${itemElement.id} dropped incorrectly into ${targetElement.id}`);
+            targetElement.classList.add('incorrect');
+            setTimeout(() => targetElement.classList.remove('incorrect'), 500);
+            alertUser("Oops! That doesn't belong here. Try again!");
+        }
+
+        function alertUser(message) {
+            const messageBox = document.createElement('div');
+            messageBox.className = 'fixed top-4 left-1/2 -translate-x-1/2 bg-red-600 text-white px-6 py-3 rounded-lg shadow-lg z-50 animate-fade-in-down';
+            messageBox.textContent = message;
+            document.body.appendChild(messageBox);
+            setTimeout(() => {
+                messageBox.classList.add('animate-fade-out-up');
+                messageBox.addEventListener('animationend', () => messageBox.remove());
+            }, 3000);
+        }
+
+        function checkCompletion() {
+            if (droppedItemsCount === items.length) {
+                console.log("All items sorted! Success!");
+                successMessage.style.display = 'block';
+                if (stream) {
+                    stream.getTracks().forEach(track => track.stop());
+                }
+                cancelAnimationFrame(animationFrameId);
+            }
+        }
+
+        startCameraButton.addEventListener('click', startCamera);
+
+        window.addEventListener('resize', () => {
+            if (video.readyState === video.HAVE_ENOUGH_DATA) {
+                overlayCanvas.width = video.videoWidth;
+                overlayCanvas.height = video.videoHeight;
+                updatePalmArea();
+                draggableItemsContainer.childNodes.forEach(itemElement => {
+                    if (itemElement.nodeType === 1 && itemElement.dataset.dropped === 'false') {
+                        const itemSize = 60;
+                        const x = palmArea.x + Math.random() * (palmArea.width - itemSize);
+                        const y = palmArea.y + Math.random() * (palmArea.height - itemSize);
+                        itemElement.style.left = `${x}px`;
+                        itemElement.style.top = `${y}px`;
+                    }
+                });
+            }
+        });
+
+        const style = document.createElement('style');
+        style.innerHTML = `
+            @keyframes fade-in-down {
+                from { opacity: 0; transform: translate(-50%, -20px); }
+                to { opacity: 1; transform: translate(-50%, 0); }
+            }
+            @keyframes fade-out-up {
+                from { opacity: 1; transform: translate(-50%, 0); }
+                to { opacity: 0; transform: translate(-50%, -20px); }
+            }
+            .animate-fade-in-down {
+                animation: fade-in-down 0.5s ease-out forwards;
+            }
+            .animate-fade-out-up {
+                animation: fade-out-up 0.5s ease-in forwards;
+            }
+        `;
+        document.head.appendChild(style);
+
+    </script>
+</body>
+</html>
